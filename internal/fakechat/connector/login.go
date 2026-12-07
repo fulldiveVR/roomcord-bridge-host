@@ -26,6 +26,7 @@ import (
 	"regexp"
 	"time"
 
+	"go.mau.fi/util/l10n"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
@@ -61,10 +62,10 @@ const (
 
 func (fc *Connector) GetLoginFlows() []bridgev2.LoginFlow {
 	return []bridgev2.LoginFlow{
-		{ID: FlowQR, Name: "QR code", Description: "Scan the code with the FakeChat phone page (/phone)"},
-		{ID: FlowPhone, Name: "Phone number", Description: "Phone number, then the SMS code 123456"},
-		{ID: FlowPassword, Name: "Password", Description: "Username and password, then a two-factor code when the account has one"},
-		{ID: FlowWeb, Name: "Browser", Description: "Sign in on the FakeChat web page; the client captures the session cookie"},
+		{ID: FlowQR, Name: l10n.Unlocalized("QR code"), Description: l10n.Unlocalized("Scan the code with the FakeChat phone page (/phone)")},
+		{ID: FlowPhone, Name: l10n.Unlocalized("Phone number"), Description: l10n.Unlocalized("Phone number, then the SMS code 123456")},
+		{ID: FlowPassword, Name: l10n.Unlocalized("Password"), Description: l10n.Unlocalized("Username and password, then a two-factor code when the account has one")},
+		{ID: FlowWeb, Name: l10n.Unlocalized("Browser"), Description: l10n.Unlocalized("Sign in on the FakeChat web page; the client captures the session cookie")},
 	}
 }
 
@@ -132,20 +133,20 @@ func (l *loginBase) finish(ctx context.Context, sess proto.Session) (*bridgev2.L
 	return &bridgev2.LoginStep{
 		Type:           bridgev2.LoginStepTypeComplete,
 		StepID:         StepComplete,
-		Instructions:   "Logged in as " + name,
+		Instructions:   l10n.Unlocalized("Logged in as " + name),
 		CompleteParams: &bridgev2.LoginCompleteParams{UserLoginID: ul.ID, UserLogin: ul},
 	}, nil
 }
 
 func inputStep(stepID, instructions string, fields ...bridgev2.LoginInputDataField) *bridgev2.LoginStep {
 	return &bridgev2.LoginStep{
-		Type: bridgev2.LoginStepTypeUserInput, StepID: stepID, Instructions: instructions,
+		Type: bridgev2.LoginStepTypeUserInput, StepID: stepID, Instructions: l10n.Unlocalized(instructions),
 		UserInputParams: &bridgev2.LoginUserInputParams{Fields: fields},
 	}
 }
 
 func codeField() bridgev2.LoginInputDataField {
-	return bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldType2FACode, ID: "code", Name: "Code"}
+	return bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldType2FACode, ID: "code", Name: l10n.Unlocalized("Code")}
 }
 
 // ---- QR
@@ -172,7 +173,7 @@ func (l *qrLogin) step() *bridgev2.LoginStep {
 	return &bridgev2.LoginStep{
 		Type:                 bridgev2.LoginStepTypeDisplayAndWait,
 		StepID:               StepQR,
-		Instructions:         "Open " + l.qr.PhoneURL + " and approve the code " + l.qr.QRID + ".",
+		Instructions:         l10n.Unlocalized("Open " + l.qr.PhoneURL + " and approve the code " + l.qr.QRID + "."),
 		DisplayAndWaitParams: &bridgev2.LoginDisplayAndWaitParams{Type: bridgev2.LoginDisplayTypeQR, Data: l.qr.Data},
 	}
 }
@@ -233,7 +234,7 @@ type phoneLogin struct {
 var _ bridgev2.LoginProcessUserInput = (*phoneLogin)(nil)
 
 func phoneStep(id, instructions string) *bridgev2.LoginStep {
-	return inputStep(id, instructions, bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypePhoneNumber, ID: "phone", Name: "Phone number"})
+	return inputStep(id, instructions, bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypePhoneNumber, ID: "phone", Name: l10n.Unlocalized("Phone number")})
 }
 
 func (l *phoneLogin) Start(ctx context.Context) (*bridgev2.LoginStep, error) {
@@ -277,8 +278,8 @@ var _ bridgev2.LoginProcessUserInput = (*passwordLogin)(nil)
 
 func credentialsStep(id, instructions string) *bridgev2.LoginStep {
 	return inputStep(id, instructions,
-		bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypeUsername, ID: "username", Name: "Username"},
-		bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypePassword, ID: "password", Name: "Password"},
+		bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypeUsername, ID: "username", Name: l10n.Unlocalized("Username")},
+		bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypePassword, ID: "password", Name: l10n.Unlocalized("Password")},
 	)
 }
 
@@ -328,7 +329,7 @@ func (l *webLogin) Start(ctx context.Context) (*bridgev2.LoginStep, error) {
 	return &bridgev2.LoginStep{
 		Type:         bridgev2.LoginStepTypeCookies,
 		StepID:       StepWeb,
-		Instructions: "Sign in to FakeChat in the browser window.",
+		Instructions: l10n.Unlocalized("Sign in to FakeChat in the browser window."),
 		CookiesParams: &bridgev2.LoginCookiesParams{
 			URL: base + "/web/login",
 			Fields: []bridgev2.LoginCookieField{

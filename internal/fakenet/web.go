@@ -24,6 +24,7 @@ import (
 	"net/url"
 	"regexp"
 
+	"go.mau.fi/util/l10n"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
@@ -96,7 +97,7 @@ func (l *webLogin) Start(ctx context.Context) (*bridgev2.LoginStep, error) {
 	return &bridgev2.LoginStep{
 		Type:         bridgev2.LoginStepTypeCookies,
 		StepID:       StepWeb,
-		Instructions: "Sign in on the fake provider page.",
+		Instructions: l10n.Unlocalized("Sign in on the fake provider page."),
 		CookiesParams: &bridgev2.LoginCookiesParams{
 			URL: raw,
 			InitialCookies: []bridgev2.LoginCookie{{
@@ -143,7 +144,7 @@ func (l *webLogin) SubmitCookies(ctx context.Context, cookies map[string]string)
 	}
 	ul.Client.Connect(ul.Log.WithContext(l.main.Bridge.BackgroundCtx))
 	return &bridgev2.LoginStep{
-		Type: bridgev2.LoginStepTypeComplete, StepID: StepComplete, Instructions: "Logged in as " + name,
+		Type: bridgev2.LoginStepTypeComplete, StepID: StepComplete, Instructions: l10n.Unlocalized("Logged in as " + name),
 		CompleteParams: &bridgev2.LoginCompleteParams{UserLoginID: ul.ID, UserLogin: ul},
 	}, nil
 }

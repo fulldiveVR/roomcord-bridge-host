@@ -26,7 +26,13 @@ import (
 	"github.com/fulldiveVR/roomcord-bridge-host/internal/hosts"
 )
 
-func init() { register("messenger", Messenger) }
+func init() {
+	// When Meta stops answering history requests (many chats backfill at once after
+	// a login), keep the pages that the collector already has instead of failing
+	// the whole backfill and dropping them.
+	metaconnector.ErrorOnBackfillTimeout = false
+	register("messenger", Messenger)
+}
 
 // Messenger is the Facebook/Messenger connector of mautrix-meta (cmd/mautrix-meta).
 func Messenger() hosts.Factory {

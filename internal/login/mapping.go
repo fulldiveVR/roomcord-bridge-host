@@ -40,7 +40,7 @@ var retrySuffixes = []string{".incorrect", ".invalid"}
 // MapStep converts an upstream login step into a wire step. loginKey turns an
 // upstream user login id into the wire loginId.
 func MapStep(ls *bridgev2.LoginStep, loginKey func(string) string) wire.Step {
-	out := wire.Step{StepID: ls.StepID, Instructions: ls.Instructions}
+	out := wire.Step{StepID: ls.StepID, Instructions: ls.Instructions.Text}
 	switch ls.Type {
 	case bridgev2.LoginStepTypeDisplayAndWait:
 		p := ls.DisplayAndWaitParams
@@ -86,8 +86,8 @@ func MapStep(ls *bridgev2.LoginStep, loginKey func(string) string) wire.Step {
 			fields := make([]wire.FormField, len(p.Fields))
 			for i, f := range p.Fields {
 				fields[i] = wire.FormField{
-					ID: f.ID, Type: string(f.Type), Name: f.Name, Description: f.Description,
-					Pattern: f.Pattern, Options: f.Options, DefaultValue: f.DefaultValue, Placeholder: f.Placeholder,
+					ID: f.ID, Type: string(f.Type), Name: f.Name.Text, Description: f.Description.Text,
+					Pattern: f.Pattern, Options: optionValues(f.Options), DefaultValue: f.DefaultValue, Placeholder: f.Placeholder.Text,
 					AutofillDomain: f.AutofillDomain, Optional: f.Optional, MinLength: f.MinLength, MaxLength: f.MaxLength,
 				}
 			}
@@ -228,4 +228,16 @@ func ClassifyError(err error) (code, upstream string) {
 	default:
 		return "internal_error", upstream
 	}
+}
+
+// optionValues returns the submitted values of select field options.
+func optionValues(opts []bridgev2.LoginInputOption) []string {
+	if opts == nil {
+		return nil
+	}
+	out := make([]string, len(opts))
+	for i, o := range opts {
+		out[i] = o.Value
+	}
+	return out
 }

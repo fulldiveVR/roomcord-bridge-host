@@ -24,6 +24,7 @@ import (
 	"reflect"
 	"testing"
 
+	"go.mau.fi/util/l10n"
 	"maunium.net/go/mautrix/bridgev2"
 
 	"github.com/fulldiveVR/roomcord-bridge-host/internal/wire"
@@ -33,13 +34,13 @@ func key(id string) string { return "net:" + id }
 
 func input(stepID string, fields ...bridgev2.LoginInputDataField) *bridgev2.LoginStep {
 	return &bridgev2.LoginStep{
-		Type: bridgev2.LoginStepTypeUserInput, StepID: stepID, Instructions: "do it",
+		Type: bridgev2.LoginStepTypeUserInput, StepID: stepID, Instructions: l10n.Unlocalized("do it"),
 		UserInputParams: &bridgev2.LoginUserInputParams{Fields: fields},
 	}
 }
 
 func field(t bridgev2.LoginInputFieldType, id string) bridgev2.LoginInputDataField {
-	return bridgev2.LoginInputDataField{Type: t, ID: id, Name: "N " + id, Description: "D " + id}
+	return bridgev2.LoginInputDataField{Type: t, ID: id, Name: l10n.Unlocalized("N " + id), Description: l10n.Unlocalized("D " + id)}
 }
 
 func display(t bridgev2.LoginDisplayType, data string) *bridgev2.LoginStep {
@@ -74,7 +75,7 @@ func TestMapStep(t *testing.T) {
 				{ID: "email", Type: "email", Name: "N email", Description: "D email"}}}},
 		{"multi field form", input("s.form",
 			field(bridgev2.LoginInputFieldTypeUsername, "user"),
-			bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypeSelect, ID: "dc", Name: "DC", Options: []string{"a", "b"}, Pattern: "^(a|b)$"}),
+			bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypeSelect, ID: "dc", Name: l10n.Unlocalized("DC"), Options: []bridgev2.LoginInputOption{{Value: "a", Label: l10n.Unlocalized("a")}, {Value: "b", Label: l10n.Unlocalized("b")}}, Pattern: "^(a|b)$"}),
 			wire.Step{StepID: "s.form", Kind: wire.KindFormInput, Instructions: "do it", Fields: []wire.FormField{
 				{ID: "user", Type: "username", Name: "N user", Description: "D user"},
 				{ID: "dc", Type: "select", Name: "DC", Pattern: "^(a|b)$", Options: []string{"a", "b"}}}}},
@@ -99,13 +100,13 @@ func TestMapStep(t *testing.T) {
 			Type: bridgev2.LoginStepTypeDisplayAndWait, StepID: "s.emoji",
 			DisplayAndWaitParams: &bridgev2.LoginDisplayAndWaitParams{Type: bridgev2.LoginDisplayTypeEmoji, Data: "🦊", ImageURL: "https://example.com/fox.png"}},
 			wire.Step{StepID: "s.emoji", Kind: wire.KindExternalApprovalWait, Pollable: true, Emoji: "🦊", ImageURL: "https://example.com/fox.png"}},
-		{"single select is a form", input("s.sel", bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypeSelect, ID: "ws", Name: "Workspace", Options: []string{"a", "b"}}),
+		{"single select is a form", input("s.sel", bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypeSelect, ID: "ws", Name: l10n.Unlocalized("Workspace"), Options: []bridgev2.LoginInputOption{{Value: "a", Label: l10n.Unlocalized("a")}, {Value: "b", Label: l10n.Unlocalized("b")}}}),
 			wire.Step{StepID: "s.sel", Kind: wire.KindFormInput, Instructions: "do it", Fields: []wire.FormField{
 				{ID: "ws", Type: "select", Name: "Workspace", Options: []string{"a", "b"}}}}},
-		{"optional single password is a form", input("s.pin", bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypePassword, ID: "pin", Name: "PIN", Optional: true, MinLength: 6, MaxLength: 6, Pattern: "^[0-9]{6}$"}),
+		{"optional single password is a form", input("s.pin", bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypePassword, ID: "pin", Name: l10n.Unlocalized("PIN"), Optional: true, MinLength: 6, MaxLength: 6, Pattern: "^[0-9]{6}$"}),
 			wire.Step{StepID: "s.pin", Kind: wire.KindFormInput, Instructions: "do it", Fields: []wire.FormField{
 				{ID: "pin", Type: "password", Name: "PIN", Pattern: "^[0-9]{6}$", Optional: true, MinLength: 6, MaxLength: 6}}}},
-		{"field extras", input("s.x", bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypeUsername, ID: "u", Name: "U", DefaultValue: "d", Placeholder: "p", AutofillDomain: "example.com"},
+		{"field extras", input("s.x", bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypeUsername, ID: "u", Name: l10n.Unlocalized("U"), DefaultValue: "d", Placeholder: l10n.Unlocalized("p"), AutofillDomain: "example.com"},
 			field(bridgev2.LoginInputFieldTypePassword, "pw")),
 			wire.Step{StepID: "s.x", Kind: wire.KindFormInput, Instructions: "do it", Fields: []wire.FormField{
 				{ID: "u", Type: "username", Name: "U", DefaultValue: "d", Placeholder: "p", AutofillDomain: "example.com"},
@@ -113,7 +114,7 @@ func TestMapStep(t *testing.T) {
 		{"captcha with image is a form with attachments", &bridgev2.LoginStep{
 			Type: bridgev2.LoginStepTypeUserInput, StepID: "s.captcha",
 			UserInputParams: &bridgev2.LoginUserInputParams{
-				Fields: []bridgev2.LoginInputDataField{{Type: bridgev2.LoginInputFieldTypeCaptchaCode, ID: "captcha", Name: "Captcha"}},
+				Fields: []bridgev2.LoginInputDataField{{Type: bridgev2.LoginInputFieldTypeCaptchaCode, ID: "captcha", Name: l10n.Unlocalized("Captcha")}},
 				Attachments: []*bridgev2.LoginUserInputAttachment{{Type: "m.image", FileName: "c.png", Content: []byte{1, 2, 3},
 					Info: bridgev2.LoginUserInputAttachmentInfo{MimeType: "image/png", Width: 10, Height: 5}}},
 			}},

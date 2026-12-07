@@ -3,24 +3,24 @@ module github.com/fulldiveVR/roomcord-bridge-host
 go 1.27.4
 
 require (
-	github.com/beeper/groupme v0.0.0-20261120193234-1bbba535abb9
-	github.com/beeper/line v0.0.0-20261120193203-6b8d57b4e113
-	github.com/beeper/tumblr-dms v0.1.1-0.20261120193536-78a2515b6853
+	github.com/beeper/groupme v0.0.0-20261202140644-0c52d4841e01
+	github.com/beeper/line v0.0.0-20261207163437-18f366f54cad
+	github.com/beeper/tumblr-dms v0.1.1-0.20261202140632-b3c82f3c447c
 	github.com/coder/websocket v1.8.15
 	github.com/rs/xid v1.6.0
 	github.com/rs/zerolog v1.35.1
-	go.mau.fi/mautrix-gmessages v0.2611.1-0.20261119194137-ed5dc19eb2b4
-	go.mau.fi/mautrix-linkedin v0.2611.1-0.20261120174201-6a016fbdf6e3
-	go.mau.fi/mautrix-meta v0.2611.1-0.20261120174120-721148544bfb
-	go.mau.fi/mautrix-signal v0.2611.1-0.20261118112413-11ede28800d5
-	go.mau.fi/mautrix-slack v0.2611.1-0.20261120192952-6553d937cc8d
-	go.mau.fi/mautrix-telegram v0.2611.1-0.20261120192921-8c20292b3b29
-	go.mau.fi/mautrix-twitter v0.2609.1-0.20261120174138-77b2290c8537
-	go.mau.fi/mautrix-whatsapp v0.2611.1-0.20261120223127-eecc2538bf7e
-	go.mau.fi/util v0.11.1
-	go.mau.fi/whatsmeow v0.0.0-20261116172437-19d61352436f
+	go.mau.fi/mautrix-gmessages v0.2611.1-0.20261207210116-452e22457b89
+	go.mau.fi/mautrix-linkedin v0.2611.1-0.20261207123534-b822f5e8dea0
+	go.mau.fi/mautrix-meta v0.2611.1-0.20261207204817-984476cd865d
+	go.mau.fi/mautrix-signal v0.2611.1-0.20261207202747-81736ccfe325
+	go.mau.fi/mautrix-slack v0.2611.1-0.20261207111847-39ce51a43af5
+	go.mau.fi/mautrix-telegram v0.2611.1-0.20261207210044-1d6c6339b51c
+	go.mau.fi/mautrix-twitter v0.2609.1-0.20261207171043-57a6032bbf1e
+	go.mau.fi/mautrix-whatsapp v0.2611.1-0.20261207210219-a582602ec74b
+	go.mau.fi/util v0.11.2-0.20261205180411-7df5ad6d2861
+	go.mau.fi/whatsmeow v0.0.0-20261127144454-3fe87b230cba
 	gopkg.in/yaml.v3 v3.0.1
-	maunium.net/go/mautrix v0.33.1-0.20261120111454-33abe66d85a0
+	maunium.net/go/mautrix v0.33.1-0.20261205191744-8078de5d275f
 )
 
 require (
@@ -68,8 +68,9 @@ require (
 	github.com/mattn/go-isatty v0.0.20 // indirect
 	github.com/mattn/go-pointer v0.0.1 // indirect
 	github.com/mattn/go-sqlite3 v1.14.53 // indirect
+	github.com/nyaruka/phonenumbers v1.7.4 // indirect
 	github.com/openziti/secretstream v0.1.53 // indirect
-	github.com/petermattis/goid v0.0.0-20261109124353-7cfa343ad0ab // indirect
+	github.com/petermattis/goid v0.0.0-20261202000921-637b57f4e54c // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/quic-go/quic-go v0.64.1 // indirect
@@ -77,10 +78,10 @@ require (
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e // indirect
 	github.com/slack-go/slack v0.24.0 // indirect
-	github.com/tidwall/gjson v1.20.0 // indirect
+	github.com/tidwall/gjson v1.21.2 // indirect
 	github.com/tidwall/match v1.2.0 // indirect
-	github.com/tidwall/pretty v1.3.0 // indirect
-	github.com/tidwall/sjson v1.2.5 // indirect
+	github.com/tidwall/pretty v1.3.1 // indirect
+	github.com/tidwall/sjson v1.2.12 // indirect
 	github.com/u2takey/ffmpeg-go v0.5.0 // indirect
 	github.com/u2takey/go-utils v0.3.1 // indirect
 	github.com/vektah/gqlparser/v2 v2.5.27 // indirect
@@ -97,10 +98,10 @@ require (
 	go.uber.org/atomic v1.12.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/exp v0.0.0-20261204235906-32bfc6760be1 // indirect
 	golang.org/x/image v0.48.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
@@ -113,4 +114,4 @@ require (
 
 replace github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-20261112020631-42bebc180e13
 
-replace github.com/slack-go/slack => github.com/beeper/slackgo v0.0.0-20261117191942-d0ae74c35f48
+replace github.com/slack-go/slack => github.com/beeper/slackgo v0.0.0-20261127154323-dab94d3c103a

@@ -148,7 +148,7 @@ func (s *Server) networks(w http.ResponseWriter, r *http.Request) {
 		n := s.Reg.Get(id)
 		flows := []wire.Flow{}
 		for _, f := range n.Connector.GetLoginFlows() {
-			flows = append(flows, wire.Flow{ID: f.ID, Name: f.Name, Description: f.Description})
+			flows = append(flows, wire.Flow{ID: f.ID, Name: f.Name.Text, Description: f.Description.Text})
 		}
 		gc := n.Connector.GetCapabilities()
 		caps := map[string]any{

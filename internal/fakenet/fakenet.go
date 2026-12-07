@@ -30,6 +30,7 @@ import (
 
 	"github.com/rs/xid"
 	up "go.mau.fi/util/configupgrade"
+	"go.mau.fi/util/l10n"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
@@ -131,9 +132,9 @@ func (fc *Connector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLogi
 
 func (fc *Connector) GetLoginFlows() []bridgev2.LoginFlow {
 	return []bridgev2.LoginFlow{
-		{ID: "phone", Name: "Phone", Description: "Any phone number, then code 111111"},
-		{ID: "emoji", Name: "Emoji", Description: "Confirm an emoji in the other app; completes after 30 s"},
-		{ID: "web", Name: "Browser", Description: "Sign in on the fake provider page; the client captures the session"},
+		{ID: "phone", Name: l10n.Unlocalized("Phone"), Description: l10n.Unlocalized("Any phone number, then code 111111")},
+		{ID: "emoji", Name: l10n.Unlocalized("Emoji"), Description: l10n.Unlocalized("Confirm an emoji in the other app; completes after 30 s")},
+		{ID: "web", Name: l10n.Unlocalized("Browser"), Description: l10n.Unlocalized("Sign in on the fake provider page; the client captures the session")},
 	}
 }
 
@@ -179,7 +180,7 @@ var phoneStep = &bridgev2.LoginStep{
 	Type:   bridgev2.LoginStepTypeUserInput,
 	StepID: StepPhone,
 	UserInputParams: &bridgev2.LoginUserInputParams{Fields: []bridgev2.LoginInputDataField{{
-		Type: bridgev2.LoginInputFieldTypePhoneNumber, ID: "phone_number", Name: "Phone number",
+		Type: bridgev2.LoginInputFieldTypePhoneNumber, ID: "phone_number", Name: l10n.Unlocalized("Phone number"),
 	}}},
 }
 
@@ -187,9 +188,9 @@ func codeStep(id, instructions string) *bridgev2.LoginStep {
 	return &bridgev2.LoginStep{
 		Type:         bridgev2.LoginStepTypeUserInput,
 		StepID:       id,
-		Instructions: instructions,
+		Instructions: l10n.Unlocalized(instructions),
 		UserInputParams: &bridgev2.LoginUserInputParams{Fields: []bridgev2.LoginInputDataField{{
-			Type: bridgev2.LoginInputFieldType2FACode, ID: "code", Name: "Code",
+			Type: bridgev2.LoginInputFieldType2FACode, ID: "code", Name: l10n.Unlocalized("Code"),
 		}}},
 	}
 }
@@ -218,7 +219,7 @@ func (l *login) SubmitUserInput(ctx context.Context, input map[string]string) (*
 	return &bridgev2.LoginStep{
 		Type:           bridgev2.LoginStepTypeComplete,
 		StepID:         StepComplete,
-		Instructions:   "Logged in as " + l.phone,
+		Instructions:   l10n.Unlocalized("Logged in as " + l.phone),
 		CompleteParams: &bridgev2.LoginCompleteParams{UserLoginID: ul.ID, UserLogin: ul},
 	}, nil
 }
@@ -235,7 +236,7 @@ func (l *emojiLogin) Start(ctx context.Context) (*bridgev2.LoginStep, error) {
 	return &bridgev2.LoginStep{
 		Type:                 bridgev2.LoginStepTypeDisplayAndWait,
 		StepID:               StepEmoji,
-		Instructions:         "Tap the same emoji in the Fake app.",
+		Instructions:         l10n.Unlocalized("Tap the same emoji in the Fake app."),
 		DisplayAndWaitParams: &bridgev2.LoginDisplayAndWaitParams{Type: bridgev2.LoginDisplayTypeEmoji, Data: ConfirmEmoji},
 	}, nil
 }
@@ -257,7 +258,7 @@ func (l *emojiLogin) Wait(ctx context.Context) (*bridgev2.LoginStep, error) {
 	}
 	ul.Client.Connect(ul.Log.WithContext(l.main.Bridge.BackgroundCtx))
 	return &bridgev2.LoginStep{
-		Type: bridgev2.LoginStepTypeComplete, StepID: StepComplete, Instructions: "Logged in as " + name,
+		Type: bridgev2.LoginStepTypeComplete, StepID: StepComplete, Instructions: l10n.Unlocalized("Logged in as " + name),
 		CompleteParams: &bridgev2.LoginCompleteParams{UserLoginID: ul.ID, UserLogin: ul},
 	}, nil
 }
