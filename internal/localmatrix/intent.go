@@ -150,10 +150,15 @@ func (in *Intent) UploadMediaStream(ctx context.Context, roomID id.RoomID, size 
 	return uri, nil, err
 }
 
-func (in *Intent) SetDisplayName(ctx context.Context, name string) error                 { return nil }
-func (in *Intent) SetAvatarURL(ctx context.Context, avatarURL id.ContentURIString) error { return nil }
-func (in *Intent) SetExtraProfileMeta(ctx context.Context, data any) error               { return nil }
-func (in *Intent) SetProfile(ctx context.Context, data any) error                        { return nil }
+func (in *Intent) SetDisplayName(ctx context.Context, name string) error { return nil }
+func (in *Intent) SetAvatarURL(ctx context.Context, avatarURL id.ContentURIString) error {
+	if in.ghostID == "" {
+		return nil
+	}
+	return in.c.ghostAvatarChanged(ctx, in.ghostID, avatarURL)
+}
+func (in *Intent) SetExtraProfileMeta(ctx context.Context, data any) error { return nil }
+func (in *Intent) SetProfile(ctx context.Context, data any) error          { return nil }
 
 func (in *Intent) CreateRoom(ctx context.Context, req *mautrix.ReqCreateRoom) (id.RoomID, error) {
 	roomID := req.BeeperLocalRoomID

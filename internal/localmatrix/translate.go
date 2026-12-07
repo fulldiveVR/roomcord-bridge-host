@@ -20,6 +20,8 @@ package localmatrix
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -88,7 +90,10 @@ func (c *Connector) participant(ctx context.Context, receiver networkid.UserLogi
 	p := wire.Participant{Network: c.Network}
 	if ghostID, ok := parseGhostMXID(userID); ok {
 		p.ExternalParticipantID = string(ghostID)
-		p.DisplayName = ptr.Val(c.ghostName(ctx, ghostID))
+		if ghost, err := c.br.DB.Ghost.GetByID(ctx, ghostID); err == nil && ghost != nil {
+			p.DisplayName = ghost.Name
+			p.AvatarID = c.avatarID(ctx, c.LoginKey(receiver), ghost.AvatarMXC)
+		}
 		p.IsSelf = c.isThisUser(ctx, receiver, ghostID)
 		return p, true
 	}
@@ -103,7 +108,20 @@ func (c *Connector) participant(ctx context.Context, receiver networkid.UserLogi
 	return p, false
 }
 
-func (c *Connector) conversation(ctx context.Context, key networkid.PortalKey, roomID id.RoomID, title *string) wire.Conversation {
+// memberID is the external participant id of a room member, without the lookups of participant.
+func (c *Connector) memberID(receiver networkid.UserLoginID, userID id.UserID) (string, bool) {
+	if ghostID, ok := parseGhostMXID(userID); ok {
+		return string(ghostID), true
+	}
+	if _, ok := ParseUserMXID(userID); ok {
+		return string(c.SelfRemoteID(receiver)), true
+	}
+	return "", false
+}
+
+// conversation builds the view of a portal. avatar overrides the avatar of the portal row
+// (which bridgev2 may not have saved yet); an empty value means the room has no avatar.
+func (c *Connector) conversation(ctx context.Context, key networkid.PortalKey, roomID id.RoomID, title *string, avatar *id.ContentURIString) wire.Conversation {
 	conv := wire.Conversation{
 		Network:                c.Network,
 		ExternalConversationID: string(key.ID),
@@ -120,8 +138,10 @@ func (c *Connector) conversation(ctx context.Context, key networkid.PortalKey, r
 		members = append(members, userID)
 	}
 	c.roomsMu.Unlock()
+	var avatarMXC id.ContentURIString
 	if portal, err := c.br.DB.Portal.GetByKey(ctx, key); err == nil && portal != nil {
 		conv.Title = portal.Name
+		avatarMXC = portal.AvatarMXC
 		if portal.RoomType == database.RoomTypeDM {
 			conv.Kind = "dm"
 		}
@@ -129,9 +149,13 @@ func (c *Connector) conversation(ctx context.Context, key networkid.PortalKey, r
 	if title != nil {
 		conv.Title = *title
 	}
+	if avatar != nil {
+		avatarMXC = *avatar
+	}
+	conv.AvatarID = c.avatarID(ctx, c.LoginKey(key.Receiver), avatarMXC)
 	for _, userID := range members {
-		if p, ok := c.participant(ctx, key.Receiver, userID); ok {
-			conv.ParticipantExternalIDs = append(conv.ParticipantExternalIDs, p.ExternalParticipantID)
+		if memberID, ok := c.memberID(key.Receiver, userID); ok {
+			conv.ParticipantExternalIDs = append(conv.ParticipantExternalIDs, memberID)
 		}
 	}
 	return conv
@@ -141,6 +165,7 @@ func (c *Connector) translateCreateRoom(ctx context.Context, roomID id.RoomID, r
 	key, loginKey, ok := c.routing(roomID)
 	r := c.room(roomID)
 	var title *string
+	var avatar *id.ContentURIString
 	c.roomsMu.Lock()
 	r.isDirect = req.IsDirect
 	r.isSpace = req.CreationContent["type"] == event.RoomTypeSpace
@@ -159,11 +184,17 @@ func (c *Connector) translateCreateRoom(ctx context.Context, roomID id.RoomID, r
 				title = &name.Name
 			}
 		}
+		if evt.Type == event.StateRoomAvatar {
+			parseContent(evt.Type, &evt.Content)
+			if content, ok := evt.Content.Parsed.(*event.RoomAvatarEventContent); ok {
+				avatar = &content.URL
+			}
+		}
 	}
 	if !ok || isSpace {
 		return nil
 	}
-	conv := c.conversation(ctx, key, roomID, title)
+	conv := c.conversation(ctx, key, roomID, title, avatar)
 	payload := &wire.ConversationUpsertPayload{Conversation: conv}
 	seen := map[string]bool{}
 	for _, userID := range append(append([]id.UserID{}, req.BeeperInitialMembers...), req.Invite...) {
@@ -215,7 +246,15 @@ func (c *Connector) translateState(ctx context.Context, roomID id.RoomID, evtTyp
 		if !ok || !routable {
 			return nil
 		}
-		conv := c.conversation(ctx, key, roomID, &name.Name)
+		conv := c.conversation(ctx, key, roomID, &name.Name, nil)
+		_, err := c.Store.Emit(ctx, loginKey, wire.EventConversationUpsert, &wire.ConversationUpsertPayload{Conversation: conv})
+		return err
+	case event.StateRoomAvatar:
+		content, ok := content.Parsed.(*event.RoomAvatarEventContent)
+		if !ok || !routable {
+			return nil
+		}
+		conv := c.conversation(ctx, key, roomID, nil, &content.URL)
 		_, err := c.Store.Emit(ctx, loginKey, wire.EventConversationUpsert, &wire.ConversationUpsertPayload{Conversation: conv})
 		return err
 	default:
@@ -469,7 +508,8 @@ func StoreMedia(ctx context.Context, st *store.Store, mediaDir, loginKey string,
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
-	if err := st.PutMedia(ctx, &store.Media{ID: mediaID, LoginID: loginKey, MimeType: mimeType, FileName: fileName, Size: int64(len(data))}); err != nil {
+	sum := sha256.Sum256(data)
+	if err := st.PutMedia(ctx, &store.Media{ID: mediaID, LoginID: loginKey, MimeType: mimeType, FileName: fileName, Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])}); err != nil {
 		return "", err
 	}
 	return id.ContentURIString("mxc://" + ServerName + "/" + mediaID), nil

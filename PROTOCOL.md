@@ -44,11 +44,12 @@ A client should map an unknown code to `internal_error` and keep the host code i
 | `POST /accounts/{loginId}/read` | `{ conversationId, upToMessageId? }` | 204 |
 | `POST /accounts/{loginId}/media` | multipart, field `file` (file name and type from the part headers) | `{ uploadRef }` |
 | `GET /accounts/{loginId}/media/{messageId}/{attachmentId}?conversationId=` | | bytes, `Content-Type`, `Content-Disposition` (section 9) |
+| `GET /accounts/{loginId}/avatars/{avatarId}` | | bytes, `Content-Type` (section 9a) |
 | `GET /accounts/{loginId}/health` | | `{ state, since, detail? }` |
 | `POST /accounts/{loginId}/logout` | | 204 |
 | `DELETE /accounts/{loginId}/data` | | 204 |
 
-`conversations`: `cursor` is an opaque offset, `limit` defaults to 50, max 200. `history`: `limit` defaults to 50, max 200; the cursor is opaque (`<sentAtMillis>|<externalMessageId>` today). Neither response has `participants` today; a client should accept an optional `participants` array on both and use `[]` when absent.
+`conversations`: `cursor` is an opaque offset, `limit` defaults to 50, max 200. The response also has `participants`: every participant of the page's conversations, once each, with the current name and `avatarId`. Each conversation of the page has its current `avatarId`, also when the stored view predates it. `history`: `limit` defaults to 50, max 200; the cursor is opaque (`<sentAtMillis>|<externalMessageId>` today). The `history` response has no `participants` today; a client should accept an optional `participants` array and use `[]` when absent.
 
 `send` is idempotent on `clientMessageId` per login: a repeat, also a concurrent one, returns the first result (including `attachments`) and sends one network message. The sent message also arrives once as an outbound `message_upsert`. `attachments` is present only when the message has one; the client needs it to download the media later.
 
@@ -203,8 +204,8 @@ Wire event names and payloads:
 Shapes:
 
 ```ts
-Conversation: { network, subNetwork: null, externalConversationId, kind: 'dm'|'group', title, avatarUrl: null, participantExternalIds: string[], unreadCount: number|null, lastReadExternalMessageId: string|null }
-Participant:  { network, externalParticipantId, displayName, handle: null, avatarUrl: null, isSelf }
+Conversation: { network, subNetwork: null, externalConversationId, kind: 'dm'|'group', title, avatarUrl: null, avatarId: string|null, participantExternalIds: string[], unreadCount: number|null, lastReadExternalMessageId: string|null }
+Participant:  { network, externalParticipantId, displayName, handle: null, avatarUrl: null, avatarId: string|null, isSelf }
 Message:      { network, externalConversationId, externalMessageId, direction: 'inbound'|'outbound', senderExternalId, senderName: string|null, text, subject: null, replyToExternalMessageId: string|null, attachments: Attachment[], reactions: Reaction[], status: 'delivered'|'sent', sentAt, editedAt: string|null, deletedAt: string|null }
 Attachment:   { network, externalAttachmentId, kind: 'image'|'video'|'audio'|'voice'|'file'|'sticker', mimeType, fileName, sizeBytes, width, height, durationMs }
 Reaction:     { network, senderExternalId, emoji, reactedAt: string|null }
@@ -228,6 +229,13 @@ Reactions compare emoji without variation selectors (bridgev2 adds U+FE0F on som
 - Incoming media is stored by the host when the bridge converts the message; the attachment id is the host media id.
 - Download: `GET /media/{messageId}/{attachmentId}?conversationId=` returns the bytes with `Content-Type` (the stored MIME type) and, when the file has a name, `Content-Disposition: attachment; filename="..."` (`filename*=utf-8''...` for non-ASCII names, RFC 2231). The host checks that the attachment belongs to the login; it does not check `messageId` or `conversationId`. Another login's media is `404 attachment_not_found`.
 - Uploads are limited to 100 MiB.
+
+## 9a. Avatars
+
+- `avatarId` on a Conversation or a Participant is the sha256 (64 lowercase hex characters) of the picture file, or null when there is none. `avatarUrl` stays null: the picture exists only on the host.
+- A changed picture changes the id. A changed chat picture sends a `conversation_upsert` with the new id (null when removed). A changed contact picture sends one `participant_upsert` per login that has the contact in a conversation. The `conversations` list always has the current ids.
+- `GET /accounts/{loginId}/avatars/{avatarId}` returns the bytes with `Content-Type` and `Cache-Control: private, max-age=86400, immutable`. A login can fetch only an id that the host gave to it in a conversation or participant view; any other id, also a valid one of another login, is `404 attachment_not_found`. `DELETE /data` removes the login's grants.
+- Two chats or contacts with the same picture have the same id, so a client fetches it once.
 
 ## 10. Fake network (tests only)
 

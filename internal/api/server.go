@@ -73,6 +73,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /accounts/{loginId}/read", s.read)
 	mux.HandleFunc("POST /accounts/{loginId}/media", s.uploadMedia)
 	mux.HandleFunc("GET /accounts/{loginId}/media/{messageId}/{attachmentId}", s.downloadMedia)
+	mux.HandleFunc("GET /accounts/{loginId}/avatars/{avatarId}", s.downloadAvatar)
 	mux.HandleFunc("GET /accounts/{loginId}/health", s.accountHealth)
 	mux.HandleFunc("POST /accounts/{loginId}/logout", s.logout)
 	mux.HandleFunc("DELETE /accounts/{loginId}/data", s.deleteData)

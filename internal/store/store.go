@@ -81,6 +81,12 @@ CREATE TABLE IF NOT EXISTS media (
 	size       INTEGER NOT NULL,
 	created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS avatar_grants (
+	login_id  TEXT NOT NULL,
+	avatar_id TEXT NOT NULL,
+	media_id  TEXT NOT NULL,
+	PRIMARY KEY (login_id, avatar_id)
+);
 `
 
 type Store struct {
@@ -104,6 +110,10 @@ func Open(path string) (*Store, error) {
 	if _, err = db.Exec(`ALTER TABLE sends ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrate sends: %w", err)
+	}
+	if _, err = db.Exec(`ALTER TABLE media ADD COLUMN sha256 TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrate media: %w", err)
 	}
 	return &Store{db: db, notify: make(map[string]chan struct{})}, nil
 }
@@ -508,20 +518,72 @@ type Media struct {
 	MimeType string
 	FileName string
 	Size     int64
+	// SHA256 is the lowercase hex digest of the bytes. Empty for files stored before the column existed.
+	SHA256 string
 }
 
 func (s *Store) PutMedia(ctx context.Context, m *Media) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.ExecContext(ctx, `INSERT INTO media (media_id, login_id, mime_type, file_name, size, created_at) VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (media_id) DO NOTHING`, m.ID, m.LoginID, m.MimeType, m.FileName, m.Size, time.Now().UnixMilli())
+	_, err := s.db.ExecContext(ctx, `INSERT INTO media (media_id, login_id, mime_type, file_name, size, created_at, sha256) VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (media_id) DO NOTHING`, m.ID, m.LoginID, m.MimeType, m.FileName, m.Size, time.Now().UnixMilli(), m.SHA256)
 	return err
+}
+
+// SetMediaHash records the digest of a file stored before the sha256 column existed.
+func (s *Store) SetMediaHash(ctx context.Context, mediaID, sha256 string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.ExecContext(ctx, `UPDATE media SET sha256=$2 WHERE media_id=$1`, mediaID, sha256)
+	return err
+}
+
+// GrantAvatar lets a login download the avatar file mediaID under avatarID (its sha256).
+// The host grants an avatar when it hands its id to that login, so a login can only
+// fetch the avatars of its own chats and contacts.
+func (s *Store) GrantAvatar(ctx context.Context, loginID, avatarID, mediaID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.ExecContext(ctx, `INSERT INTO avatar_grants (login_id, avatar_id, media_id) VALUES ($1, $2, $3)
+		ON CONFLICT (login_id, avatar_id) DO UPDATE SET media_id=excluded.media_id`, loginID, avatarID, mediaID)
+	return err
+}
+
+// AvatarMedia is the file of an avatar granted to the login, or nil.
+func (s *Store) AvatarMedia(ctx context.Context, loginID, avatarID string) (*Media, error) {
+	var mediaID string
+	err := s.db.QueryRowContext(ctx, `SELECT media_id FROM avatar_grants WHERE login_id=$1 AND avatar_id=$2`, loginID, avatarID).Scan(&mediaID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return s.GetMedia(ctx, mediaID)
+}
+
+// LoginsWithParticipant lists the logins and conversations whose stored view names the participant.
+func (s *Store) LoginsWithParticipant(ctx context.Context, participantID string) (map[string][]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT c.login_id, c.conv_id FROM conversations c, json_each(c.payload, '$.participantExternalIds') p
+		WHERE p.value=$1`, participantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var loginID, convID string
+		if err = rows.Scan(&loginID, &convID); err != nil {
+			return nil, err
+		}
+		out[loginID] = append(out[loginID], convID)
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) GetMedia(ctx context.Context, mediaID string) (*Media, error) {
 	m := &Media{ID: mediaID}
-	err := s.db.QueryRowContext(ctx, `SELECT login_id, mime_type, file_name, size FROM media WHERE media_id=$1`, mediaID).
-		Scan(&m.LoginID, &m.MimeType, &m.FileName, &m.Size)
+	err := s.db.QueryRowContext(ctx, `SELECT login_id, mime_type, file_name, size, sha256 FROM media WHERE media_id=$1`, mediaID).
+		Scan(&m.LoginID, &m.MimeType, &m.FileName, &m.Size, &m.SHA256)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -547,7 +609,7 @@ func (s *Store) DeleteLogin(ctx context.Context, loginID string) ([]string, erro
 		mediaIDs = append(mediaIDs, id)
 	}
 	rows.Close()
-	for _, table := range []string{"outbox", "conversations", "messages", "sends", "media"} {
+	for _, table := range []string{"outbox", "conversations", "messages", "sends", "media", "avatar_grants"} {
 		if _, err = s.db.ExecContext(ctx, `DELETE FROM `+table+` WHERE login_id=$1`, loginID); err != nil {
 			return nil, err
 		}

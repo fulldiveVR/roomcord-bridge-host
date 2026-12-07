@@ -278,7 +278,26 @@ func (s *Server) conversations(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, 200, wire.Page[json.RawMessage]{Items: items, NextCursor: next})
+	// The stored views can predate avatar support or miss a change: the page carries the
+	// current avatar of every conversation and the participants with theirs.
+	convs := make([]wire.Conversation, 0, len(items))
+	participants := []wire.Participant{}
+	seen := map[string]bool{}
+	for _, raw := range items {
+		var conv wire.Conversation
+		if err = json.Unmarshal(raw, &conv); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		for _, p := range a.net.Matrix.EnrichConversation(r.Context(), a.loginID, &conv) {
+			if !seen[p.ExternalParticipantID] {
+				seen[p.ExternalParticipantID] = true
+				participants = append(participants, p)
+			}
+		}
+		convs = append(convs, conv)
+	}
+	writeJSON(w, 200, wire.ConversationPage{Items: convs, NextCursor: next, Participants: participants})
 }
 
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {
@@ -621,6 +640,43 @@ func (s *Server) downloadMedia(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": media.FileName}))
 	}
 	http.ServeFile(w, r, filepath.Join(s.Reg.MediaDir, media.ID))
+}
+
+// downloadAvatar serves an avatar that the host named to this login in a conversation or participant view.
+func (s *Server) downloadAvatar(w http.ResponseWriter, r *http.Request) {
+	a, err := s.resolve(r, false)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	avatarID := r.PathValue("avatarId")
+	if !isAvatarID(avatarID) {
+		writeError(w, 404, "attachment_not_found", "unknown avatar")
+		return
+	}
+	media, err := s.Reg.Store.AvatarMedia(r.Context(), a.key, avatarID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	} else if media == nil || strings.ContainsAny(media.ID, "/\\.") {
+		writeError(w, 404, "attachment_not_found", "unknown avatar")
+		return
+	}
+	w.Header().Set("Content-Type", media.MimeType)
+	w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
+	http.ServeFile(w, r, filepath.Join(s.Reg.MediaDir, media.ID))
+}
+
+func isAvatarID(v string) bool {
+	if len(v) != 64 {
+		return false
+	}
+	for _, ch := range v {
+		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {

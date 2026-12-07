@@ -81,7 +81,9 @@ type Participant struct {
 	DisplayName           string  `json:"displayName"`
 	Handle                *string `json:"handle"`
 	AvatarURL             *string `json:"avatarUrl"`
-	IsSelf                bool    `json:"isSelf"`
+	// AvatarID is the sha256 (lowercase hex) of the avatar file. GET /accounts/{loginId}/avatars/{avatarId} serves it.
+	AvatarID *string `json:"avatarId"`
+	IsSelf   bool    `json:"isSelf"`
 }
 
 type Conversation struct {
@@ -91,6 +93,7 @@ type Conversation struct {
 	Kind                      string   `json:"kind"`
 	Title                     string   `json:"title"`
 	AvatarURL                 *string  `json:"avatarUrl"`
+	AvatarID                  *string  `json:"avatarId"`
 	ParticipantExternalIDs    []string `json:"participantExternalIds"`
 	UnreadCount               *int     `json:"unreadCount"`
 	LastReadExternalMessageID *string  `json:"lastReadExternalMessageId"`
@@ -127,6 +130,13 @@ type ReadReceiptPayload struct {
 type ConversationUpsertPayload struct {
 	Conversation Conversation  `json:"conversation"`
 	Participants []Participant `json:"participants,omitempty"`
+}
+
+// ConversationPage is the answer of GET /accounts/{loginId}/conversations.
+type ConversationPage struct {
+	Items        []Conversation `json:"items"`
+	NextCursor   *string        `json:"nextCursor"`
+	Participants []Participant  `json:"participants"`
 }
 
 type ParticipantUpsertPayload struct {

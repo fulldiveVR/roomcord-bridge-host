@@ -75,6 +75,9 @@ type Connector struct {
 	health   map[string]*healthState
 
 	router *http.ServeMux
+
+	// avatarGrants remembers the avatar grants already written ("login|avatar|media").
+	avatarGrants sync.Map
 }
 
 var (
