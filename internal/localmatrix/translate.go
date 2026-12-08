@@ -332,29 +332,61 @@ func (c *Connector) RecordSelfRead(ctx context.Context, roomID id.RoomID, msg *d
 	return c.emitSelfRead(ctx, key, loginKey, ExternalMessageID(msg.ID, msg.PartID))
 }
 
-// RepairReadState marks read, once at start, the conversations that bridgev2 backfilled as read
-// before batch backfills sent their read: those with no read of the account and no message newer
-// than the unread threshold.
+// RepairReadState corrects, once at start, read states that earlier host versions stored wrong.
+//
+//   - Conversations with no read of the account and no message newer than the unread threshold
+//     are marked read. bridgev2 backfilled them as read, but batch backfills sent no read then.
+//   - A conversation whose stored read is older than the read that bridgev2 last sent to the
+//     network (user_portal.last_read) moves up to it. Stale receipts of the account could move
+//     the stored read back, and a read from RoomCord was not stored.
 func (c *Connector) RepairReadState(ctx context.Context) {
-	if c.br == nil || ctx == nil || ctx.Err() != nil || c.br.Config.Backfill.UnreadHoursThreshold <= 0 {
+	if c.br == nil || ctx == nil || ctx.Err() != nil {
 		return
 	}
-	before := time.Now().Add(-time.Duration(c.br.Config.Backfill.UnreadHoursThreshold) * time.Hour).UnixMilli()
 	for _, login := range c.br.GetAllCachedUserLogins() {
 		loginKey := c.LoginKey(login.ID)
-		unread, err := c.Store.UnreadBefore(ctx, loginKey, before)
-		if err != nil {
-			c.Log.Err(err).Str("login", loginKey).Msg("Failed to list conversations without a read")
-			continue
-		}
-		for convID, msgID := range unread {
-			key := networkid.PortalKey{ID: networkid.PortalID(convID), Receiver: login.ID}
-			if err = c.emitSelfRead(ctx, key, loginKey, msgID); err != nil {
-				c.Log.Err(err).Str("login", loginKey).Msg("Failed to mark an old conversation read")
+		marked := 0
+		if hours := c.br.Config.Backfill.UnreadHoursThreshold; hours > 0 {
+			before := time.Now().Add(-time.Duration(hours) * time.Hour).UnixMilli()
+			unread, err := c.Store.UnreadBefore(ctx, loginKey, before)
+			if err != nil {
+				c.Log.Err(err).Str("login", loginKey).Msg("Failed to list conversations without a read")
+			}
+			for convID, msgID := range unread {
+				key := networkid.PortalKey{ID: networkid.PortalID(convID), Receiver: login.ID}
+				if err = c.emitSelfRead(ctx, key, loginKey, msgID); err != nil {
+					c.Log.Err(err).Str("login", loginKey).Msg("Failed to mark an old conversation read")
+				} else {
+					marked++
+				}
 			}
 		}
-		if len(unread) > 0 {
-			c.Log.Info().Str("login", loginKey).Int("conversations", len(unread)).Msg("Marked old conversations read")
+		portals, err := c.br.DB.UserPortal.GetAllForLogin(ctx, login.UserLogin)
+		if err != nil {
+			c.Log.Err(err).Str("login", loginKey).Msg("Failed to list the reads sent to the network")
+		}
+		for _, up := range portals {
+			if up.LastRead.IsZero() {
+				continue
+			}
+			msg, err := c.br.DB.Message.GetLastNonFakePartAtOrBeforeTime(ctx, up.Portal, up.LastRead)
+			if err != nil || msg == nil {
+				continue
+			}
+			extID := ExternalMessageID(msg.ID, msg.PartID)
+			behind, err := c.Store.ReadBehind(ctx, loginKey, string(up.Portal.ID), extID)
+			if err != nil || !behind {
+				continue
+			}
+			key := networkid.PortalKey{ID: up.Portal.ID, Receiver: login.ID}
+			if err = c.emitSelfRead(ctx, key, loginKey, extID); err != nil {
+				c.Log.Err(err).Str("login", loginKey).Msg("Failed to restore a read sent to the network")
+			} else {
+				marked++
+			}
+		}
+		if marked > 0 {
+			c.Log.Info().Str("login", loginKey).Int("conversations", marked).Msg("Repaired the read state of conversations")
 		}
 	}
 }

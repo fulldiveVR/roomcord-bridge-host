@@ -149,3 +149,22 @@ func TestUnreadBefore(t *testing.T) {
 		t.Fatalf("after a read: %v, want only c2", got)
 	}
 }
+
+func TestReadBehind(t *testing.T) {
+	s := openTest(t)
+	seedChat(t, s)
+	ctx := context.Background()
+	check := func(msgID string, want bool) {
+		t.Helper()
+		got, err := s.ReadBehind(ctx, testLogin, "c1", msgID)
+		if err != nil || got != want {
+			t.Fatalf("ReadBehind(%s) = %v %v, want %v", msgID, got, err, want)
+		}
+	}
+	check("m2", true) // no read yet
+	selfRead(t, s, "m3")
+	check("m2", false)
+	check("m3", false)
+	check("m4", true)
+	check("unknown", false)
+}

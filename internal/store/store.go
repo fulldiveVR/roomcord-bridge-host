@@ -445,6 +445,19 @@ func (s *Store) UnreadBefore(ctx context.Context, loginID string, before int64) 
 	return out, rows.Err()
 }
 
+// ReadBehind reports whether the stored read of the account in the conversation is older than
+// the message, or missing. False when the message is not stored.
+func (s *Store) ReadBehind(ctx context.Context, loginID, convID, msgID string) (bool, error) {
+	var behind bool
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COALESCE((SELECT r.sent_at FROM conversations c JOIN messages r
+		                 ON r.login_id=c.login_id AND r.conv_id=c.conv_id AND r.msg_id=json_extract(c.payload, '$.lastReadExternalMessageId')
+		                 WHERE c.login_id=$1 AND c.conv_id=$2), -1)
+		     < COALESCE((SELECT sent_at FROM messages WHERE login_id=$1 AND conv_id=$2 AND msg_id=$3), -1)`,
+		loginID, convID, msgID).Scan(&behind)
+	return behind, err
+}
+
 // Conversation returns the stored view of a conversation (nil when there is none).
 func (s *Store) Conversation(ctx context.Context, loginID, convID string) (*wire.Conversation, error) {
 	var raw string

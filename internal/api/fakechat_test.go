@@ -20,6 +20,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -28,6 +29,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -60,6 +62,7 @@ type fcHarness struct {
 	*harness
 	fc   *httptest.Server
 	conn *fcconnector.Connector
+	dir  string
 }
 
 func newFCHarness(t *testing.T, qrTTL time.Duration) *fcHarness {
@@ -67,7 +70,8 @@ func newFCHarness(t *testing.T, qrTTL time.Duration) *fcHarness {
 	fcSrv := httptest.NewServer(fcserver.New(fcserver.Config{ControlToken: fcControl, Seed: 7, Deterministic: true, QRTTL: qrTTL, Log: zerolog.Nop()}).Handler())
 	conn := fcconnector.New(fcconnector.Config{URL: fcSrv.URL})
 	log := zerolog.Nop()
-	reg, err := hosts.Start(context.Background(), t.TempDir(), []hosts.Factory{
+	dir := t.TempDir()
+	reg, err := hosts.Start(context.Background(), dir, []hosts.Factory{
 		{ID: fcconnector.NetworkID, New: func() (bridgev2.NetworkConnector, error) { return conn, nil }},
 	}, log)
 	if err != nil {
@@ -81,7 +85,7 @@ func newFCHarness(t *testing.T, qrTTL time.Duration) *fcHarness {
 		fcSrv.CloseClientConnections()
 		fcSrv.Close()
 	})
-	return &fcHarness{harness: &harness{t: t, ts: ts, reg: reg}, fc: fcSrv, conn: conn}
+	return &fcHarness{harness: &harness{t: t, ts: ts, reg: reg}, fc: fcSrv, conn: conn, dir: dir}
 }
 
 func (h *fcHarness) control(method, path string, body, into any, want int) {
@@ -972,4 +976,63 @@ func ptrStr(s *string) string {
 		return "<nil>"
 	}
 	return *s
+}
+
+// A stored read that an earlier host moved back to an older message is repaired at start from the
+// read that bridgev2 last sent to the network.
+func TestFakeChatRepairReadFromSentRead(t *testing.T) {
+	h := newFCHarness(t, 0)
+	key := h.passwordLogin("demo", fcserver.DemoPassword, nil)
+	h.waitConversations(key, 4)
+	fr := h.stream(key)
+	readState := func() (string, int) {
+		for _, c := range h.waitConversations(key, 4) {
+			if c.ExternalConversationID == "dm-alice" && c.LastReadExternalMessageID != nil && c.UnreadCount != nil {
+				return *c.LastReadExternalMessageID, *c.UnreadCount
+			}
+		}
+		return "", -1
+	}
+	var first, second proto.InjectResult
+	h.control("POST", "/control/accounts/demo/inject", proto.Inject{ChatID: "dm-alice", Text: "one"}, &first, 200)
+	h.control("POST", "/control/accounts/demo/inject", proto.Inject{ChatID: "dm-alice", Text: "two"}, &second, 200)
+	fr.message(second.Message.ID, nil)
+	h.doJSON("POST", "/accounts/"+key+"/read", map[string]any{"conversationId": "dm-alice", "upToMessageId": second.Message.ID}, nil, 204)
+	h.waitSent("demo", func(r proto.SentRecord) bool { return r.Action == proto.SentRead && r.MessageID == second.Message.ID })
+
+	// What an earlier host left: the read moved back before the two messages.
+	db, err := sql.Open("sqlite3-fk-wal", "file:"+filepath.Join(h.dir, "host.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	bridgeDB, err := sql.Open("sqlite3-fk-wal", "file:"+filepath.Join(h.dir, fcconnector.NetworkID+".db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bridgeDB.Close()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		// bridgev2 saves the read it sent after the network call returns.
+		var lastRead int64
+		_ = bridgeDB.QueryRow(`SELECT COALESCE(MAX(last_read), 0) FROM user_portal WHERE portal_id='dm-alice'`).Scan(&lastRead)
+		if lastRead > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("bridgev2 saved no read for dm-alice")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if _, err = db.Exec(`UPDATE conversations SET payload=json_set(payload, '$.lastReadExternalMessageId', 'msg-000005', '$.unreadCount', 2) WHERE conv_id='dm-alice'`); err != nil {
+		t.Fatal(err)
+	}
+	if id, n := readState(); id != "msg-000005" || n != 2 {
+		t.Fatalf("setup read state %s/%d", id, n)
+	}
+
+	h.reg.Get(fcconnector.NetworkID).Matrix.RepairReadState(context.Background())
+	if id, n := readState(); id != second.Message.ID || n != 0 {
+		t.Fatalf("repaired read state %s/%d, want %s/0", id, n, second.Message.ID)
+	}
 }
