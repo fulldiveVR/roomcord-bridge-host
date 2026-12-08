@@ -200,6 +200,7 @@ func startNetwork(ctx context.Context, dataDir string, reg *Registry, f Factory,
 		return nil, err
 	}
 	go n.Matrix.RefreshProfiles(n.Bridge.BackgroundCtx, f.LegacyNameSuffix)
+	go n.Matrix.RepairReadState(n.Bridge.BackgroundCtx)
 	return n, nil
 }
 

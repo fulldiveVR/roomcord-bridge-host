@@ -876,3 +876,100 @@ func TestFakeChatRevokeAndRelogin(t *testing.T) {
 	h.waitHealth(key, "connected")
 	fr.message(res.Message.ID, nil)
 }
+
+// The account's read state: a backfill that bridgev2 marks read, a read from RoomCord, and a
+// stale receipt of the account from the network.
+func TestFakeChatReadState(t *testing.T) {
+	h := newFCHarness(t, 0)
+	key := h.passwordLogin("demo", fcserver.DemoPassword, nil)
+	h.waitConversations(key, 4)
+	fr := h.stream(key)
+	conv := func(id string) wire.Conversation {
+		for _, c := range h.waitConversations(key, 4) {
+			if c.ExternalConversationID == id {
+				return c
+			}
+		}
+		t.Fatalf("no conversation %s", id)
+		return wire.Conversation{}
+	}
+	waitRead := func(id, lastRead string, unread int) {
+		t.Helper()
+		deadline := time.Now().Add(15 * time.Second)
+		for {
+			c := conv(id)
+			if c.LastReadExternalMessageID != nil && *c.LastReadExternalMessageID == lastRead && c.UnreadCount != nil && *c.UnreadCount == unread {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s read state %v/%v, want %s/%d", id, ptrStr(c.LastReadExternalMessageID), c.UnreadCount, lastRead, unread)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	newest := func(id string) wire.Message {
+		var page wire.Page[wire.Message]
+		h.doJSON("POST", "/accounts/"+key+"/history", map[string]any{"conversationId": id, "limit": 1}, &page, 200)
+		if len(page.Items) != 1 {
+			t.Fatalf("no history in %s", id)
+		}
+		return page.Items[0]
+	}
+
+	// The seed history is older than the unread threshold, so bridgev2 backfills it as read.
+	deadline := time.Now().Add(10 * time.Second)
+	for newest("grp-project").Text != "Project update 60" && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	waitRead("grp-project", newest("grp-project").ExternalMessageID, 0)
+	aliceRead := newest("dm-alice").ExternalMessageID
+	waitRead("dm-alice", aliceRead, 0)
+
+	// New inbound messages count as unread on the next page.
+	var first, second proto.InjectResult
+	h.control("POST", "/control/accounts/demo/inject", proto.Inject{ChatID: "dm-alice", Text: "one"}, &first, 200)
+	h.control("POST", "/control/accounts/demo/inject", proto.Inject{ChatID: "dm-alice", Text: "two"}, &second, 200)
+	fr.message(second.Message.ID, nil)
+	waitRead("dm-alice", aliceRead, 2)
+
+	// A read in RoomCord goes to the network and stays in the stored view.
+	h.doJSON("POST", "/accounts/"+key+"/read", map[string]any{"conversationId": "dm-alice", "upToMessageId": second.Message.ID}, nil, 204)
+	h.waitSent("demo", func(r proto.SentRecord) bool { return r.Action == proto.SentRead && r.MessageID == second.Message.ID })
+	waitRead("dm-alice", second.Message.ID, 0)
+
+	// A stale receipt of the account for an older message does not make the chat unread again.
+	fr.mu.Lock()
+	seen := len(fr.all)
+	fr.mu.Unlock()
+	h.control("POST", "/control/accounts/demo/inject", proto.Inject{Type: proto.InjectRead, ChatID: "dm-alice", From: "demo", MessageID: first.Message.ID}, nil, 200)
+	var p wire.ReadReceiptPayload
+	for deadline := time.Now().Add(15 * time.Second); ; {
+		fr.mu.Lock()
+		found := false
+		for _, f := range fr.all[seen:] {
+			if f.Type == wire.EventReadReceipt && json.Unmarshal(f.Payload, &p) == nil && p.IsSelf && p.ExternalConversationID == "dm-alice" {
+				found = true
+				break
+			}
+		}
+		fr.mu.Unlock()
+		if found {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no stale self receipt")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if p.LastReadExternalMessageID != second.Message.ID || p.UnreadCount == nil || *p.UnreadCount != 0 {
+		t.Fatalf("stale receipt sent as %+v", p)
+	}
+	waitRead("dm-alice", second.Message.ID, 0)
+}
+
+func ptrStr(s *string) string {
+	if s == nil {
+		return "<nil>"
+	}
+	return *s
+}

@@ -53,7 +53,7 @@ A client should map an unknown code to `internal_error` and keep the host code i
 
 `send` is idempotent on `clientMessageId` per login: a repeat, also a concurrent one, returns the first result (including `attachments`) and sends one network message. The sent message also arrives once as an outbound `message_upsert`. `attachments` is present only when the message has one; the client needs it to download the media later.
 
-`read` without `upToMessageId` marks the newest bridged message. The host forwards the receipt to the network; it does not echo a `read_receipt` event for it.
+`read` without `upToMessageId` marks the newest bridged message. The host forwards the receipt to the network and stores it as a read of the account: it sends a `read_receipt` event with `isSelf: true` and the new `unreadCount`.
 
 ## 3. Login steps
 
@@ -213,7 +213,7 @@ Reaction:     { network, senderExternalId, emoji, reactedAt: string|null }
 
 Names are the plain contact names, without a network suffix: the host replaces the upstream displayname templates that add " (WA)", " (LinkedIn)" or " (Twitter)". On start the host cuts that suffix from names that it stored before and sends the renames. A DM's `title` and `avatarId` are the other person's name and picture.
 
-Reactions compare emoji without variation selectors (bridgev2 adds U+FE0F on some paths only). A conversation's `lastReadExternalMessageId` and `unreadCount` are filled from the account's own read receipts; before the first one they are null.
+Reactions compare emoji without variation selectors (bridgev2 adds U+FE0F on some paths only). A conversation's `lastReadExternalMessageId` and `unreadCount` are filled from the account's own read receipts (from the network, from a backfill that bridgev2 marks read, and from `read`); before the first one they are null. A read never moves back: a receipt of the account for an older message keeps the newer one, and its event carries the kept message and count. The conversation page counts `unreadCount` again from the stored messages, so inbound messages after the last read are included. On start the host marks read the conversations with no read whose newest message is older than the unread threshold (720 hours).
 
 ## 7. History
 

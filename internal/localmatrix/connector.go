@@ -311,6 +311,8 @@ func (c *Connector) GetMemberInfo(ctx context.Context, roomID id.RoomID, userID 
 
 func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautrix.ReqBeeperBatchSend, extras []*bridgev2.MatrixSendExtra) (*mautrix.RespBeeperBatchSend, error) {
 	resp := &mautrix.RespBeeperBatchSend{EventIDs: make([]id.EventID, len(req.Events))}
+	// newest is the latest message of the batch, for MarkReadBy.
+	var newest *database.Message
 	for i, evt := range req.Events {
 		var extra *bridgev2.MatrixSendExtra
 		if i < len(extras) {
@@ -331,6 +333,20 @@ func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautri
 			return nil, err
 		}
 		resp.EventIDs[i] = evtID
+		if meta := extra.MessageMeta; meta != nil && (evt.Type == event.EventMessage || evt.Type == event.EventSticker) &&
+			(newest == nil || !meta.Timestamp.Before(newest.Timestamp)) {
+			newest = meta
+		}
+	}
+	// bridgev2 sets MarkReadBy when the network reports the backfilled chat as read, or when it is
+	// older than the unread threshold. It sends no separate receipt for a batch.
+	if req.MarkReadBy != "" && newest != nil {
+		key, loginKey, ok := c.routing(roomID)
+		if ok {
+			if err := c.emitSelfRead(ctx, key, loginKey, ExternalMessageID(newest.ID, newest.PartID)); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return resp, nil
 }

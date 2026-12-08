@@ -321,6 +321,54 @@ func (c *Connector) translateReceipt(ctx context.Context, in *Intent, roomID id.
 	return err
 }
 
+// RecordSelfRead stores that the account read the room up to the message, as a receipt of
+// the account from the network does. Use it for a read that starts in RoomCord: bridgev2
+// sends it to the network, and most networks do not send it back.
+func (c *Connector) RecordSelfRead(ctx context.Context, roomID id.RoomID, msg *database.Message) error {
+	key, loginKey, ok := c.routing(roomID)
+	if !ok || msg == nil {
+		return nil
+	}
+	return c.emitSelfRead(ctx, key, loginKey, ExternalMessageID(msg.ID, msg.PartID))
+}
+
+// RepairReadState marks read, once at start, the conversations that bridgev2 backfilled as read
+// before batch backfills sent their read: those with no read of the account and no message newer
+// than the unread threshold.
+func (c *Connector) RepairReadState(ctx context.Context) {
+	if c.br == nil || ctx == nil || ctx.Err() != nil || c.br.Config.Backfill.UnreadHoursThreshold <= 0 {
+		return
+	}
+	before := time.Now().Add(-time.Duration(c.br.Config.Backfill.UnreadHoursThreshold) * time.Hour).UnixMilli()
+	for _, login := range c.br.GetAllCachedUserLogins() {
+		loginKey := c.LoginKey(login.ID)
+		unread, err := c.Store.UnreadBefore(ctx, loginKey, before)
+		if err != nil {
+			c.Log.Err(err).Str("login", loginKey).Msg("Failed to list conversations without a read")
+			continue
+		}
+		for convID, msgID := range unread {
+			key := networkid.PortalKey{ID: networkid.PortalID(convID), Receiver: login.ID}
+			if err = c.emitSelfRead(ctx, key, loginKey, msgID); err != nil {
+				c.Log.Err(err).Str("login", loginKey).Msg("Failed to mark an old conversation read")
+			}
+		}
+		if len(unread) > 0 {
+			c.Log.Info().Str("login", loginKey).Int("conversations", len(unread)).Msg("Marked old conversations read")
+		}
+	}
+}
+
+func (c *Connector) emitSelfRead(ctx context.Context, key networkid.PortalKey, loginKey, externalMessageID string) error {
+	_, err := c.Store.Emit(ctx, loginKey, wire.EventReadReceipt, &wire.ReadReceiptPayload{
+		ExternalConversationID:    string(key.ID),
+		LastReadExternalMessageID: externalMessageID,
+		ReaderExternalID:          string(c.SelfRemoteID(key.Receiver)),
+		IsSelf:                    true,
+	})
+	return err
+}
+
 func (c *Connector) translate(ctx context.Context, in *Intent, roomID id.RoomID, evtID id.EventID, evtType event.Type, content *event.Content, extra *bridgev2.MatrixSendExtra) error {
 	key, loginKey, ok := c.routing(roomID)
 	if !ok {

@@ -584,6 +584,12 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request) {
 	}
 	evt.Mautrix.EventSource = event.SourceEphemeral
 	a.net.Bridge.QueueMatrixEvent(zerolog.Ctx(r.Context()).WithContext(a.net.Bridge.BackgroundCtx), evt)
+	// The network rarely echoes a read of the account back. Without this the stored view keeps
+	// the old unread count, and the next conversation page makes the chat unread again.
+	if err = a.net.Matrix.RecordSelfRead(r.Context(), portal.MXID, target); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

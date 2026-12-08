@@ -198,6 +198,11 @@ func materialize(ctx context.Context, tx *sql.Tx, loginID, evtType string, paylo
 			if conv.AvatarURL == nil {
 				conv.AvatarURL = existing.AvatarURL
 			}
+			// The read state comes only from receipts. A conversation change keeps it.
+			if conv.LastReadExternalMessageID == nil {
+				conv.LastReadExternalMessageID = existing.LastReadExternalMessageID
+				conv.UnreadCount = existing.UnreadCount
+			}
 			conv.ParticipantExternalIDs = union(existing.ParticipantExternalIDs, conv.ParticipantExternalIDs)
 		}
 		return putConversation(ctx, tx, loginID, &conv, now)
@@ -250,8 +255,28 @@ func materialize(ctx context.Context, tx *sql.Tx, loginID, evtType string, paylo
 		if !p.IsSelf {
 			return nil
 		}
+		var conv wire.Conversation
+		found, err := getJSON(ctx, tx, &conv, `SELECT payload FROM conversations WHERE login_id=$1 AND conv_id=$2`, loginID, p.ExternalConversationID)
+		if err != nil {
+			return err
+		}
+		// A read never moves back. Networks send stale receipts of the account (backfill pages,
+		// replays on connect) in any order, and an older one would make read messages unread again.
+		if found && conv.LastReadExternalMessageID != nil && *conv.LastReadExternalMessageID != p.LastReadExternalMessageID {
+			var older bool
+			err = tx.QueryRowContext(ctx, `
+				SELECT COALESCE((SELECT sent_at FROM messages WHERE login_id=$1 AND conv_id=$2 AND msg_id=$3), -1)
+				     > COALESCE((SELECT sent_at FROM messages WHERE login_id=$1 AND conv_id=$2 AND msg_id=$4), -1)`,
+				loginID, p.ExternalConversationID, *conv.LastReadExternalMessageID, p.LastReadExternalMessageID).Scan(&older)
+			if err != nil {
+				return err
+			}
+			if older {
+				p.LastReadExternalMessageID = *conv.LastReadExternalMessageID
+			}
+		}
 		var unread int
-		err := tx.QueryRowContext(ctx, `
+		err = tx.QueryRowContext(ctx, `
 			SELECT COUNT(*) FROM messages
 			WHERE login_id=$1 AND conv_id=$2 AND json_extract(payload, '$.direction')='inbound'
 			  AND sent_at > COALESCE((SELECT sent_at FROM messages WHERE login_id=$1 AND conv_id=$2 AND msg_id=$3), 0)`,
@@ -260,10 +285,8 @@ func materialize(ctx context.Context, tx *sql.Tx, loginID, evtType string, paylo
 			return err
 		}
 		p.UnreadCount = &unread
-		var conv wire.Conversation
-		found, err := getJSON(ctx, tx, &conv, `SELECT payload FROM conversations WHERE login_id=$1 AND conv_id=$2`, loginID, p.ExternalConversationID)
-		if err != nil || !found {
-			return err
+		if !found {
+			return nil
 		}
 		lastRead := p.LastReadExternalMessageID
 		conv.LastReadExternalMessageID = &lastRead
@@ -365,7 +388,17 @@ func (s *Store) HeadSeq(ctx context.Context, loginID string) (int64, error) {
 
 func (s *Store) ListConversations(ctx context.Context, loginID string, cursor string, limit int) ([]json.RawMessage, *string, error) {
 	offset, _ := strconv.Atoi(cursor)
-	rows, err := s.db.QueryContext(ctx, `SELECT payload FROM conversations WHERE login_id=$1 ORDER BY updated_at DESC, conv_id LIMIT $2 OFFSET $3`,
+	// The stored unread count is from the last receipt of the account. Inbound messages after it
+	// count too, so the page counts them again.
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT CASE WHEN json_extract(c.payload, '$.lastReadExternalMessageId') IS NULL THEN c.payload
+		ELSE json_set(c.payload, '$.unreadCount', (
+			SELECT COUNT(*) FROM messages m
+			WHERE m.login_id=c.login_id AND m.conv_id=c.conv_id AND json_extract(m.payload, '$.direction')='inbound'
+			  AND m.sent_at > COALESCE((SELECT r.sent_at FROM messages r WHERE r.login_id=c.login_id AND r.conv_id=c.conv_id
+			                            AND r.msg_id=json_extract(c.payload, '$.lastReadExternalMessageId')), 0)))
+		END
+		FROM conversations c WHERE c.login_id=$1 ORDER BY c.updated_at DESC, c.conv_id LIMIT $2 OFFSET $3`,
 		loginID, limit+1, offset)
 	if err != nil {
 		return nil, nil, err
@@ -386,6 +419,30 @@ func (s *Store) ListConversations(ctx context.Context, loginID string, cursor st
 		next = &n
 	}
 	return items, next, rows.Err()
+}
+
+// UnreadBefore lists the conversations of the login that have no read of the account and whose
+// newest message was sent before the time (unix ms), with that message.
+func (s *Store) UnreadBefore(ctx context.Context, loginID string, before int64) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT c.conv_id, m.msg_id FROM conversations c
+		JOIN messages m ON m.login_id=c.login_id AND m.conv_id=c.conv_id
+		WHERE c.login_id=$1 AND json_extract(c.payload, '$.lastReadExternalMessageId') IS NULL AND m.sent_at < $2
+		  AND m.msg_id=(SELECT x.msg_id FROM messages x WHERE x.login_id=c.login_id AND x.conv_id=c.conv_id
+		                ORDER BY x.sent_at DESC, x.msg_id DESC LIMIT 1)`, loginID, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var convID, msgID string
+		if err = rows.Scan(&convID, &msgID); err != nil {
+			return nil, err
+		}
+		out[convID] = msgID
+	}
+	return out, rows.Err()
 }
 
 // Conversation returns the stored view of a conversation (nil when there is none).
