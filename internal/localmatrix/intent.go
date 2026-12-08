@@ -150,7 +150,12 @@ func (in *Intent) UploadMediaStream(ctx context.Context, roomID id.RoomID, size 
 	return uri, nil, err
 }
 
-func (in *Intent) SetDisplayName(ctx context.Context, name string) error { return nil }
+func (in *Intent) SetDisplayName(ctx context.Context, name string) error {
+	if in.ghostID == "" {
+		return nil
+	}
+	return in.c.ghostNameChanged(ctx, in.ghostID, name)
+}
 func (in *Intent) SetAvatarURL(ctx context.Context, avatarURL id.ContentURIString) error {
 	if in.ghostID == "" {
 		return nil

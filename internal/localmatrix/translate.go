@@ -78,19 +78,41 @@ func (c *Connector) isThisUser(ctx context.Context, receiver networkid.UserLogin
 	return false
 }
 
-func (c *Connector) ghostName(ctx context.Context, userID networkid.UserID) *string {
+// ghost reads a ghost row with the latest name that bridgev2 set on it (nil when unknown).
+func (c *Connector) ghost(ctx context.Context, userID networkid.UserID) *database.Ghost {
 	ghost, err := c.br.DB.Ghost.GetByID(ctx, userID)
-	if err != nil || ghost == nil || ghost.Name == "" {
+	if err != nil || ghost == nil {
+		return nil
+	}
+	if name, ok := c.ghostNames.Load(userID); ok {
+		ghost.Name = name.(string)
+	}
+	return ghost
+}
+
+func (c *Connector) ghostName(ctx context.Context, userID networkid.UserID) *string {
+	ghost := c.ghost(ctx, userID)
+	if ghost == nil || ghost.Name == "" {
 		return nil
 	}
 	return &ghost.Name
+}
+
+// dmGhost is the other person of a DM portal (nil for other portals). bridgev2 copies the
+// ghost's name and picture to the DM portal but does not save the portal row then, so the
+// row can be empty while the ghost is not.
+func (c *Connector) dmGhost(ctx context.Context, portal *database.Portal) *database.Ghost {
+	if portal == nil || portal.RoomType != database.RoomTypeDM || portal.OtherUserID == "" || portal.NameIsCustom {
+		return nil
+	}
+	return c.ghost(ctx, portal.OtherUserID)
 }
 
 func (c *Connector) participant(ctx context.Context, receiver networkid.UserLoginID, userID id.UserID) (wire.Participant, bool) {
 	p := wire.Participant{Network: c.Network}
 	if ghostID, ok := parseGhostMXID(userID); ok {
 		p.ExternalParticipantID = string(ghostID)
-		if ghost, err := c.br.DB.Ghost.GetByID(ctx, ghostID); err == nil && ghost != nil {
+		if ghost := c.ghost(ctx, ghostID); ghost != nil {
 			p.DisplayName = ghost.Name
 			p.AvatarID = c.avatarID(ctx, c.LoginKey(receiver), ghost.AvatarMXC)
 		}
@@ -139,18 +161,25 @@ func (c *Connector) conversation(ctx context.Context, key networkid.PortalKey, r
 	}
 	c.roomsMu.Unlock()
 	var avatarMXC id.ContentURIString
+	var other *database.Ghost
 	if portal, err := c.br.DB.Portal.GetByKey(ctx, key); err == nil && portal != nil {
 		conv.Title = portal.Name
 		avatarMXC = portal.AvatarMXC
 		if portal.RoomType == database.RoomTypeDM {
 			conv.Kind = "dm"
 		}
+		other = c.dmGhost(ctx, portal)
 	}
 	if title != nil {
 		conv.Title = *title
 	}
 	if avatar != nil {
 		avatarMXC = *avatar
+	} else if avatarMXC == "" && other != nil {
+		avatarMXC = other.AvatarMXC
+	}
+	if conv.Title == "" && other != nil {
+		conv.Title = other.Name
 	}
 	conv.AvatarID = c.avatarID(ctx, c.LoginKey(key.Receiver), avatarMXC)
 	for _, userID := range members {

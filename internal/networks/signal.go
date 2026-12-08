@@ -31,7 +31,8 @@ func init() { register("signal", Signal) }
 
 // Signal links mautrix-signal, which needs the Rust static library libsignal_ffi.a at link time (docs/networks.md).
 func Signal() hosts.Factory {
-	return exampleFactory("signal", func() bridgev2.NetworkConnector { return &sigconnector.SignalConnector{} }).WithConfig(func(conn bridgev2.NetworkConnector) {
+	return exampleFactory("signal", func() bridgev2.NetworkConnector { return &sigconnector.SignalConnector{} }).WithConfig(func(conn bridgev2.NetworkConnector) error {
 		conn.(*sigconnector.SignalConnector).Config.DeviceName = "Roomcord"
+		return nil
 	})
 }

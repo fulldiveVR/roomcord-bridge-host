@@ -77,16 +77,26 @@ func exampleFactory(id string, newConn func() bridgev2.NetworkConnector) factory
 type factory struct{ hosts.Factory }
 
 // WithConfig changes the loaded example config before the connector starts.
-func (f factory) WithConfig(change func(bridgev2.NetworkConnector)) hosts.Factory {
+func (f factory) WithConfig(change func(bridgev2.NetworkConnector) error) hosts.Factory {
 	next := f.New
 	f.New = func() (bridgev2.NetworkConnector, error) {
 		c, err := next()
-		if err == nil {
-			change(c)
+		if err != nil {
+			return nil, err
 		}
-		return c, err
+		if err = change(c); err != nil {
+			return nil, fmt.Errorf("%s config: %w", f.ID, err)
+		}
+		return c, nil
 	}
 	return f.Factory
+}
+
+// WithLegacyNameSuffix names the suffix that the upstream displayname template added to
+// contact names ("Ann (WA)"). The host strips it from names stored before (see hosts.Factory).
+func (f factory) WithLegacyNameSuffix(suffix string) factory {
+	f.LegacyNameSuffix = suffix
+	return f
 }
 
 // WithCheck adds a host configuration check (see hosts.Factory.Check).

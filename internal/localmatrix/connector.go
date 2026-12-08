@@ -78,6 +78,9 @@ type Connector struct {
 
 	// avatarGrants remembers the avatar grants already written ("login|avatar|media").
 	avatarGrants sync.Map
+	// ghostNames holds the last name bridgev2 set on each ghost (networkid.UserID -> string).
+	// bridgev2 sets the name before it saves the ghost row, so this is newer than the database.
+	ghostNames sync.Map
 }
 
 var (

@@ -28,6 +28,13 @@ import (
 func init() { register("twitter", Twitter) }
 
 // Twitter is X (mautrix-twitter). The network id stays "twitter", as upstream names it.
+// twNameTemplate is the upstream displayname template without its " (Twitter)" suffix.
+const twNameTemplate = `{{ .DisplayName }}`
+
 func Twitter() hosts.Factory {
-	return exampleFactory("twitter", func() bridgev2.NetworkConnector { return &twconnector.TwitterConnector{} }).Factory
+	return exampleFactory("twitter", func() bridgev2.NetworkConnector { return &twconnector.TwitterConnector{} }).WithLegacyNameSuffix(" (Twitter)").WithConfig(func(conn bridgev2.NetworkConnector) error {
+		c := conn.(*twconnector.TwitterConnector)
+		c.Config.DisplaynameTemplate = twNameTemplate
+		return c.Config.PostProcess()
+	})
 }

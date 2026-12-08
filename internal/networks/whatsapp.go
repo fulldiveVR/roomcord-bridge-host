@@ -30,14 +30,20 @@ import (
 
 func init() { register("whatsapp", WhatsApp) }
 
+// waNameTemplate is the upstream displayname template without its " (WA)" suffix:
+// RoomCord shows the network of a chat itself, and the suffix spoils names and initials.
+const waNameTemplate = `{{or .BusinessName .PushName .Phone .RedactedPhone "Unknown user"}}`
+
 // WhatsApp links as a Chrome companion named after the host OS, so the phone's Linked devices list
 // shows it like a WhatsApp Web session. Upstream defaults ("unknown") show "Other device" with a "?" icon.
 // The phone reads these props only at pairing: a linked session keeps its old name until it re-links.
 func WhatsApp() hosts.Factory {
-	return exampleFactory("whatsapp", func() bridgev2.NetworkConnector { return &waconnector.WhatsAppConnector{} }).WithConfig(func(conn bridgev2.NetworkConnector) {
+	return exampleFactory("whatsapp", func() bridgev2.NetworkConnector { return &waconnector.WhatsAppConnector{} }).WithLegacyNameSuffix(" (WA)").WithConfig(func(conn bridgev2.NetworkConnector) error {
 		c := conn.(*waconnector.WhatsAppConnector)
 		c.Config.OSName = envOr("WHATSAPP_OS_NAME", hostOSName(runtime.GOOS))
 		c.Config.BrowserName = envOr("WHATSAPP_BROWSER_NAME", "chrome")
+		c.Config.DisplaynameTemplate = waNameTemplate
+		return c.Config.PostProcess()
 	})
 }
 

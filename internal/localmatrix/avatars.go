@@ -73,7 +73,16 @@ func (c *Connector) avatarID(ctx context.Context, loginKey string, mxc id.Conten
 func (c *Connector) EnrichConversation(ctx context.Context, receiver networkid.UserLoginID, conv *wire.Conversation) []wire.Participant {
 	key := networkid.PortalKey{ID: networkid.PortalID(conv.ExternalConversationID), Receiver: receiver}
 	if portal, err := c.br.DB.Portal.GetByKey(ctx, key); err == nil && portal != nil {
-		conv.AvatarID = c.avatarID(ctx, c.LoginKey(receiver), portal.AvatarMXC)
+		avatarMXC := portal.AvatarMXC
+		if other := c.dmGhost(ctx, portal); other != nil {
+			if avatarMXC == "" {
+				avatarMXC = other.AvatarMXC
+			}
+			if conv.Title == "" {
+				conv.Title = other.Name
+			}
+		}
+		conv.AvatarID = c.avatarID(ctx, c.LoginKey(receiver), avatarMXC)
 	}
 	out := make([]wire.Participant, 0, len(conv.ParticipantExternalIDs))
 	for _, participantID := range conv.ParticipantExternalIDs {
@@ -84,9 +93,24 @@ func (c *Connector) EnrichConversation(ctx context.Context, receiver networkid.U
 	return out
 }
 
+// ghostNameChanged sends a participant_upsert with the new name to every login
+// that has the ghost in one of its conversations.
+func (c *Connector) ghostNameChanged(ctx context.Context, ghostID networkid.UserID, name string) error {
+	c.ghostNames.Store(ghostID, name)
+	return c.ghostChanged(ctx, ghostID, func(string, *wire.Participant) {})
+}
+
 // ghostAvatarChanged sends a participant_upsert with the new avatar to every login
 // that has the ghost in one of its conversations.
 func (c *Connector) ghostAvatarChanged(ctx context.Context, ghostID networkid.UserID, mxc id.ContentURIString) error {
+	return c.ghostChanged(ctx, ghostID, func(loginKey string, p *wire.Participant) {
+		p.AvatarID = c.avatarID(ctx, loginKey, mxc)
+	})
+}
+
+// ghostChanged sends a participant_upsert of the ghost, changed by apply, to every login
+// that has the ghost in one of its conversations.
+func (c *Connector) ghostChanged(ctx context.Context, ghostID networkid.UserID, apply func(loginKey string, p *wire.Participant)) error {
 	byLogin, err := c.Store.LoginsWithParticipant(ctx, string(ghostID))
 	if err != nil {
 		return err
@@ -101,7 +125,7 @@ func (c *Connector) ghostAvatarChanged(ctx context.Context, ghostID networkid.Us
 		if !ok {
 			continue
 		}
-		p.AvatarID = c.avatarID(ctx, loginKey, mxc)
+		apply(loginKey, &p)
 		// The participant belongs to the account, not to one chat: one frame per login is enough.
 		if _, err = c.Store.Emit(ctx, loginKey, wire.EventParticipantUpsert, &wire.ParticipantUpsertPayload{
 			ExternalConversationID: convs[0],

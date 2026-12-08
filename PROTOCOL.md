@@ -193,7 +193,7 @@ Wire event names and payloads:
 |---|---|
 | `checkpoint` | `{}` |
 | `conversation_upsert` | `{ conversation: Conversation, participants?: Participant[] }` |
-| `participant_upsert` | `{ externalConversationId, participant: Participant }`. The conversation view already lists the id, so a client may ignore it. |
+| `participant_upsert` | `{ externalConversationId, participant: Participant }`. Sent when a contact joins a chat, and once per login when a contact's name or picture changes. |
 | `message_upsert` | `{ message: Message, participants?: Participant[] }`. Also edits: the same `externalMessageId` with `editedAt` and the new text. |
 | `message_delete` | `{ externalConversationId, externalMessageId, deletedAt }` |
 | `reaction_upsert`, `reaction_delete` | `{ externalConversationId, externalMessageId, reaction: Reaction, reactions: Reaction[] }`. `reaction` is the change, `reactions` the full list of the message after it. |
@@ -210,6 +210,8 @@ Message:      { network, externalConversationId, externalMessageId, direction: '
 Attachment:   { network, externalAttachmentId, kind: 'image'|'video'|'audio'|'voice'|'file'|'sticker', mimeType, fileName, sizeBytes, width, height, durationMs }
 Reaction:     { network, senderExternalId, emoji, reactedAt: string|null }
 ```
+
+Names are the plain contact names, without a network suffix: the host replaces the upstream displayname templates that add " (WA)", " (LinkedIn)" or " (Twitter)". On start the host cuts that suffix from names that it stored before and sends the renames. A DM's `title` and `avatarId` are the other person's name and picture.
 
 Reactions compare emoji without variation selectors (bridgev2 adds U+FE0F on some paths only). A conversation's `lastReadExternalMessageId` and `unreadCount` are filled from the account's own read receipts; before the first one they are null.
 

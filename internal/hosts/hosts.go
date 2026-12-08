@@ -82,6 +82,9 @@ type Factory struct {
 	// Check reports missing host configuration (for example unset env variables) before the
 	// connector's own ValidateConfig runs. Optional.
 	Check func() error
+	// LegacyNameSuffix is the suffix that an earlier displayname template added to contact
+	// names (" (WA)"). Names stored with it lose it when the network starts. Optional.
+	LegacyNameSuffix string
 }
 
 type Network struct {
@@ -196,6 +199,7 @@ func startNetwork(ctx context.Context, dataDir string, reg *Registry, f Factory,
 		}
 		return nil, err
 	}
+	go n.Matrix.RefreshProfiles(n.Bridge.BackgroundCtx, f.LegacyNameSuffix)
 	return n, nil
 }
 

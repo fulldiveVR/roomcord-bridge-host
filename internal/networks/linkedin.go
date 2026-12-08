@@ -27,6 +27,13 @@ import (
 
 func init() { register("linkedin", LinkedIn) }
 
+// liNameTemplate is the upstream displayname template without its " (LinkedIn)" suffix.
+const liNameTemplate = `{{ with .Organization }}{{ . }}{{ else }}{{ .FirstName }} {{ .LastName }}{{ end }}`
+
 func LinkedIn() hosts.Factory {
-	return exampleFactory("linkedin", func() bridgev2.NetworkConnector { return &liconnector.LinkedInConnector{} }).Factory
+	return exampleFactory("linkedin", func() bridgev2.NetworkConnector { return &liconnector.LinkedInConnector{} }).WithLegacyNameSuffix(" (LinkedIn)").WithConfig(func(conn bridgev2.NetworkConnector) error {
+		c := conn.(*liconnector.LinkedInConnector)
+		c.Config.DisplaynameTemplate = liNameTemplate
+		return c.Config.PostProcess()
+	})
 }
