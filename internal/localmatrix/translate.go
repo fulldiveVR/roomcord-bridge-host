@@ -172,6 +172,9 @@ func (c *Connector) conversation(ctx context.Context, key networkid.PortalKey, r
 	}
 	if title != nil {
 		conv.Title = *title
+	} else if other != nil && other.Name != "" {
+		// The portal row can still hold the name from before a rename.
+		conv.Title = other.Name
 	}
 	if avatar != nil {
 		avatarMXC = *avatar

@@ -388,6 +388,19 @@ func (s *Store) ListConversations(ctx context.Context, loginID string, cursor st
 	return items, next, rows.Err()
 }
 
+// Conversation returns the stored view of a conversation (nil when there is none).
+func (s *Store) Conversation(ctx context.Context, loginID, convID string) (*wire.Conversation, error) {
+	var raw string
+	err := s.db.QueryRowContext(ctx, `SELECT payload FROM conversations WHERE login_id=$1 AND conv_id=$2`, loginID, convID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	var conv wire.Conversation
+	return &conv, json.Unmarshal([]byte(raw), &conv)
+}
+
 func (s *Store) ConversationExists(ctx context.Context, loginID, convID string) (bool, error) {
 	var one int
 	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM conversations WHERE login_id=$1 AND conv_id=$2`, loginID, convID).Scan(&one)

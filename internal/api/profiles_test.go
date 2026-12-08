@@ -90,6 +90,19 @@ func TestRefreshProfilesCleansNamesAndDMs(t *testing.T) {
 			t.Fatalf("listed dm-alice %+v", conv)
 		}
 	}
+
+	// A stored view with a name from before the rename is sent again on the next start.
+	stale := wire.Conversation{Network: fcconnector.NetworkID, ExternalConversationID: "dm-alice", Kind: "dm", Title: "Alice Andersen (FC)", ParticipantExternalIDs: []string{}}
+	staleSeq, err := h.reg.Store.Emit(ctx, key, wire.EventConversationUpsert, &wire.ConversationUpsertPayload{Conversation: stale})
+	if err != nil {
+		t.Fatal(err)
+	}
+	net.Matrix.RefreshProfiles(ctx, "")
+	fr.wait("dm-alice view sent again", func(f frame) bool {
+		var p wire.ConversationUpsertPayload
+		return f.Seq > staleSeq && f.Type == wire.EventConversationUpsert && json.Unmarshal(f.Payload, &p) == nil &&
+			p.Conversation.ExternalConversationID == "dm-alice" && p.Conversation.Title == "Alice Andersen" && p.Conversation.AvatarID != nil
+	})
 }
 
 // The conversations list fills an empty DM title and picture from the contact.

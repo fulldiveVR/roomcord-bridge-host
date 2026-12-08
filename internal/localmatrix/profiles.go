@@ -21,9 +21,12 @@ import (
 	"context"
 	"strings"
 
+	"go.mau.fi/util/ptr"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
+
+	"github.com/fulldiveVR/roomcord-bridge-host/internal/wire"
 )
 
 // RefreshProfiles repairs stored contact names and DM chats once when the network starts.
@@ -84,10 +87,32 @@ func (c *Connector) RefreshProfiles(ctx context.Context, legacySuffix string) {
 			continue
 		}
 		refreshed++
+		if err = c.resendStaleView(ctx, portal); err != nil {
+			log.Err(err).Str("portal_id", string(portal.ID)).Msg("Failed to resend the DM view")
+		}
 	}
 	if renamed > 0 || refreshed > 0 {
 		log.Info().Int("renamed_ghosts", renamed).Int("dm_portals", refreshed).Msg("Refreshed stored profiles")
 	}
+}
+
+// resendStaleView sends a conversation_upsert when the stored view of a DM has another title
+// or picture than the portal. An earlier event can have carried a name from before a rename.
+func (c *Connector) resendStaleView(ctx context.Context, portal *bridgev2.Portal) error {
+	key, loginKey, ok := c.routing(portal.MXID)
+	if !ok {
+		return nil
+	}
+	stored, err := c.Store.Conversation(ctx, loginKey, string(key.ID))
+	if err != nil || stored == nil {
+		return err
+	}
+	conv := c.conversation(ctx, key, portal.MXID, nil, nil)
+	if conv.Title == stored.Title && ptr.Val(conv.AvatarID) == ptr.Val(stored.AvatarID) {
+		return nil
+	}
+	_, err = c.Store.Emit(ctx, loginKey, wire.EventConversationUpsert, &wire.ConversationUpsertPayload{Conversation: conv})
+	return err
 }
 
 func (c *Connector) ghostsWithSuffix(ctx context.Context, suffix string) ([]networkid.UserID, error) {

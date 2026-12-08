@@ -78,7 +78,7 @@ func (c *Connector) EnrichConversation(ctx context.Context, receiver networkid.U
 			if avatarMXC == "" {
 				avatarMXC = other.AvatarMXC
 			}
-			if conv.Title == "" {
+			if other.Name != "" {
 				conv.Title = other.Name
 			}
 		}
